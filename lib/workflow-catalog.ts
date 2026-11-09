@@ -35,7 +35,12 @@ export const workflowCatalog = [
     envPrefix: 'COSMIC_FRENCH',
     method: 'GET',
   },
-
+      {
+    id: 'religion-german',
+    name: 'Religion German',
+    envPrefix: 'RELIGION_GERMAN',
+    method: 'GET',
+  },
 ] as const;
 
 export type WorkflowId = (typeof workflowCatalog)[number]['id'];
