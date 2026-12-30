@@ -48,19 +48,50 @@ function decodeCredentials(header: string): { username: string; password: string
   }
 }
 
+// En Nitro, cerrar una petición rechazada con el cuerpo pendiente puede romper
+// la siguiente solicitud en la misma conexión. Drenar solo cuerpos pequeños
+// y no esperar indefinidamente a un cliente lento.
+async function rejectRequest(request: NextRequest, response: NextResponse) {
+  if (!request.body || request.bodyUsed || request.body.locked) return response;
+
+  const reader = request.body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 1000);
+    });
+    let remaining = 16 * 1024;
+    while (remaining > 0) {
+      const chunk = await Promise.race([reader.read(), timeout]);
+      if (!chunk || chunk.done) break;
+      remaining -= chunk.value.byteLength;
+    }
+  } catch {
+    // Una desconexión del cliente no cambia el rechazo.
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+  }
+
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const expectedUsername = process.env.DASHBOARD_USERNAME?.trim() || 'admin';
   const expectedPassword = process.env.DASHBOARD_PASSWORD;
 
   if (!expectedPassword) {
-    return new NextResponse('DASHBOARD_PASSWORD no está configurada.', {
-      status: 503,
-      headers: { 'Cache-Control': 'no-store' },
-    });
+    return rejectRequest(
+      request,
+      new NextResponse('DASHBOARD_PASSWORD no está configurada.', {
+        status: 503,
+        headers: { 'Cache-Control': 'no-store' },
+      }),
+    );
   }
 
   const credentials = decodeCredentials(request.headers.get('authorization') ?? '');
-  if (!credentials) return unauthorized();
+  if (!credentials) return rejectRequest(request, unauthorized());
 
   const [validUsername, validPassword] = await Promise.all([
     secureEqual(credentials.username, expectedUsername),
@@ -68,7 +99,7 @@ export async function proxy(request: NextRequest) {
   ]);
 
   if (!validUsername || !validPassword) {
-    return unauthorized('Credenciales incorrectas.');
+    return rejectRequest(request, unauthorized('Credenciales incorrectas.'));
   }
 
   return NextResponse.next();

@@ -10,24 +10,27 @@ Panel web privado para seleccionar y lanzar workflows mediante webhooks. La inte
    cp .env.example .env
    ```
 
-2. Cambia los valores de contraseña en `.env`:
+2. Define las credenciales del panel en `DASHBOARD_USERNAME` y `DASHBOARD_PASSWORD`. Usa una contraseña única y larga. El usuario predeterminado es `admin`.
+3. Configura `WEBHOOK_USERNAME` y `WEBHOOK_PASSWORD` con las credenciales de HTTP Basic Auth de los webhooks de n8n. Deben ser distintas de las del panel.
+4. En `.env` o en Coolify, configura la variable `*_WEBHOOK_URL` de cada flujo que vayas a utilizar. Para Idiomas, usa `IDIOMAS_WEBHOOK_URL`. Cada flujo debe estar publicado, aceptar GET y usar las credenciales compartidas. Si falta una URL, el panel informa del error al lanzar ese flujo.
 
-   ```dotenv
-   DASHBOARD_USERNAME=admin
-   DASHBOARD_PASSWORD=una-contraseña-segura
+## Coolify y Cloudflare Tunnel
 
-   WEBHOOK_USERNAME=PersonalStarter
-   WEBHOOK_PASSWORD=la-contraseña-compartida-de-los-webhooks
+1. Despliega el repositorio como Public Git con Docker Compose. Usa `/` como directorio base y `/docker-compose.coolify.yml` como archivo de Compose. Deja vacíos los dominios de Coolify y los mapeos de puertos.
+2. Configura las variables de ejecución en Coolify. Los secretos se usan en el servidor. Comprueba que las contraseñas se conservan literalmente si incluyen caracteres especiales.
+3. Verifica que la red Docker externa `gsus-n8n` ya existe y que tanto cloudflared como n8n están conectados a ella. Para cada URL de producción puedes sustituir únicamente el origen público por `http://n8n:5678` si ese es el alias de n8n en la red. Conserva la ruta y los parámetros de cada flujo.
+4. Despliega y comprueba desde el contenedor de n8n que el panel exige autenticación. Este comando no dispara flujos.
 
-   ASTRALSKETCH_WEBHOOK_URL=https://n8n.n8ngsus.uk/webhook/ee261d6d-1392-421a-a612-8ea1ffe1aaa6
-   ASTRAL_GERMAN_WEBHOOK_URL=https://n8n.n8ngsus.uk/webhook/16f2e784-88fe-4290-99de-2e3f9027164e
-   SOMOS_COSMOS_WEBHOOK_URL=https://n8n.n8ngsus.uk/webhook/d93ee5fd-6c3c-4b9c-973b-0faf7af62838
-   SKETCH_DINERO_WEBHOOK_URL=https://n8n.n8ngsus.uk/webhook/7613febf-24a5-42e0-b0d8-582db13d059f
+   ```sh
+   node -e "fetch('http://workflowstarter:3000/').then(r=>console.log(r.status))"
    ```
 
-`DASHBOARD_USERNAME` es opcional y usa `admin` si se omite. `DASHBOARD_PASSWORD`, las credenciales compartidas `WEBHOOK_USERNAME` y `WEBHOOK_PASSWORD`, y la URL de cada workflow son obligatorias. `.env` está excluido de Git y del contexto de Docker.
+   Debe responder con `401`. Un `503` indica que falta la contraseña del panel.
+5. En el túnel existente añade una aplicación publicada con el subdominio que prefieras, sin ruta, de tipo HTTP y con URL de servicio `workflowstarter:3000`. Abre el dominio con HTTPS y verifica en una ventana privada que pide credenciales. Para restringirlo a usuarios concretos también puedes aplicar Cloudflare Access.
 
-## Ejecución con Docker Compose
+La aplicación no necesita volumen. La configuración reside en las variables de entorno. En producción usa el archivo de Coolify para evitar abrir el puerto 3000 del servidor.
+
+## Desarrollo con Docker Compose local
 
 ```bash
 docker compose up --build -d
@@ -54,10 +57,16 @@ npm run dev
 
 ## Añadir otro workflow
 
-Agrega una entrada en `lib/workflow-catalog.ts` con un `id`, un nombre y un `envPrefix`. Después añade la URL a `.env.example` y `.env` usando ese prefijo:
+Agrega una entrada en `lib/workflow-catalog.ts` con un `id` único, un nombre, un `envPrefix` y `method: 'GET'`. Declara la variable vacía en `.env.example` y configura la URL real en `.env` o en Coolify usando ese prefijo.
 
 ```dotenv
 PREFIJO_WEBHOOK_URL=https://example.com/webhook
+```
+
+Para que Coolify pase la variable al contenedor, añádela también en `environment` de `docker-compose.coolify.yml`.
+
+```yaml
+PREFIJO_WEBHOOK_URL: ${PREFIJO_WEBHOOK_URL:-}
 ```
 
 Todos los workflows reutilizan `WEBHOOK_USERNAME` y `WEBHOOK_PASSWORD`.
